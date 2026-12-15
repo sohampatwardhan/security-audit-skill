@@ -25,8 +25,20 @@ Spun off from the now-deprecated `spec-driven-development-skills`, where it was
 
 ## Install
 
-The skill lives in `skills/security-audit-skill/`. Link or copy that directory to where your agent
-loads skills, keeping the directory name equal to the skill name (`security-audit-skill`):
+Install with the [`skills` CLI](https://github.com/vercel-labs/skills) (Node.js 22.20 or later). It records the source, so `npx skills update` keeps the skill current:
+
+```bash
+# every agent you have installed
+npx skills add sohampatwardhan/security-audit-skill -g
+
+# only some agents
+npx skills add sohampatwardhan/security-audit-skill -g -a claude-code -a codex
+
+# later: pull the latest version
+npx skills update -g
+```
+
+To work on the skill itself, link `skills/security-audit-skill/` from a clone instead, keeping the directory name equal to the skill name (`security-audit-skill`):
 
 ```bash
 git clone https://github.com/sohampatwardhan/security-audit-skill ~/GitRepos/security-audit-skill
