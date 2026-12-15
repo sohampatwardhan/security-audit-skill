@@ -6,7 +6,7 @@ never remove OSV affected-package evidence or replace it with a secondary source
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 from itertools import product
@@ -458,6 +458,21 @@ def _project(advisory: Advisory, package: PackageRef | None) -> Advisory:
     )
 
 
+
+def _bind_osv_query_match(advisory: Advisory, package: PackageRef) -> Advisory:
+    """Bind one OSV querybatch match to the exact queried package version.
+
+    Complete OSV records often carry unversioned package identities plus ranges. The querybatch
+    response is the authoritative applicability decision for the exact version sent in that
+    query. Keeping that association as a versioned purl stops one matched version from being
+    replayed onto another resolved version of the same package later in the audit.
+    """
+    matching = tuple(item for item in advisory.affected_packages if _matches(package, item))
+    bound = tuple(replace(item, purl=package.purl) for item in matching)
+    if not bound:
+        bound = (AffectedPackage(package.ecosystem, package.name, purl=package.purl),)
+    return _project(replace(advisory, affected_packages=bound), package)
+
 def _projection_identity(advisory: Advisory) -> tuple[str, str] | None:
     """Identify the one structured package responsible for an advisory's flat projection."""
 
@@ -588,10 +603,12 @@ class OsvClient:
 
         records: list[Advisory] = []
         for _normalized_identifier, (identifier, matched_packages) in sorted(ids.items()):
-            bound = next(iter(matched_packages)) if len(matched_packages) == 1 else None
-            fetched = self.lookup(identifier, package=bound)
+            fetched = self.lookup(identifier)
             if fetched.value is not None:
-                records.append(fetched.value)
+                records.extend(
+                    _bind_osv_query_match(fetched.value, package)
+                    for package in sorted(matched_packages, key=lambda item: item.purl)
+                )
             if fetched.value is None or fetched.status.state is not SourceState.OK:
                 partial = True
                 diagnostic = diagnostic or fetched.status.diagnostic or "OSV advisory lookup returned no record"
