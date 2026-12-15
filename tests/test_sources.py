@@ -185,6 +185,53 @@ class OsvClientTests(unittest.TestCase):
         self.assertEqual(result.status.state, SourceState.OK)
         self.assertEqual([item.id for item in result.value], ["OSV-ONE"])
 
+    def test_querybatch_match_is_bound_to_the_exact_queried_package_version(self) -> None:
+        affected = PackageRef("crates.io", "time", "0.1.45", "pkg:cargo/time@0.1.45")
+        unaffected = PackageRef("crates.io", "time", "0.3.54", "pkg:cargo/time@0.3.54")
+        transport = FakeTransport([
+            response(200, {"results": [
+                {"vulns": [{"id": "RUSTSEC-2020-0071"}]},
+                {"vulns": []},
+            ]}),
+            response(200, self._unversioned_time_record()),
+        ])
+
+        result = OsvClient(RetryingHttpClient(transport)).query((affected, unaffected))
+
+        self.assertEqual(result.status.state, SourceState.OK)
+        self.assertEqual(len(result.value), 1)
+        self.assertEqual([item.purl for item in result.value[0].affected_packages], [affected.purl])
+
+    def test_querybatch_match_for_several_versions_yields_one_bound_record_each(self) -> None:
+        older = PackageRef("crates.io", "time", "0.1.43", "pkg:cargo/time@0.1.43")
+        newer = PackageRef("crates.io", "time", "0.1.45", "pkg:cargo/time@0.1.45")
+        transport = FakeTransport([
+            response(200, {"results": [
+                {"vulns": [{"id": "RUSTSEC-2020-0071"}]},
+                {"vulns": [{"id": "RUSTSEC-2020-0071"}]},
+            ]}),
+            response(200, self._unversioned_time_record()),
+        ])
+
+        result = OsvClient(RetryingHttpClient(transport)).query((newer, older))
+
+        self.assertEqual(result.status.state, SourceState.OK)
+        self.assertEqual(
+            [[item.purl for item in advisory.affected_packages] for advisory in result.value],
+            [[older.purl], [newer.purl]],
+        )
+        self.assertEqual(len(transport.requests), 2)
+
+    @staticmethod
+    def _unversioned_time_record() -> dict[str, object]:
+        return {
+            "id": "RUSTSEC-2020-0071",
+            "affected": [{
+                "package": {"ecosystem": "crates.io", "name": "time"},
+                "ranges": [{"type": "SEMVER", "events": [{"introduced": "0.1.0"}, {"fixed": "0.2.23"}]}],
+            }],
+        }
+
     def test_query_preserves_lowercase_ghsa_spelling_for_case_sensitive_lookup(self) -> None:
         transport = FakeTransport([
             response(200, {"results": [{"vulns": [
